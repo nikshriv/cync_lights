@@ -97,6 +97,7 @@ class CyncHub:
                 read_write_tasks = [read_tcp_messages, maintain_connection, update_state, update_connected_devices]
                 try:
                     done, pending = await asyncio.wait(read_write_tasks,return_when=asyncio.FIRST_EXCEPTION)
+                    self.logged_in = False
                     for task in done:
                         name = task.get_name()
                         exception = task.exception()
@@ -119,15 +120,19 @@ class CyncHub:
         await self.writer.drain()
         await self.reader.read(1000)
         self.logged_in = True
+        buffer = b''
         while not self.shutting_down:
             data = await self.reader.read(1000)
             if len(data) == 0:
                 self.logged_in = False
-                raise LostConnection
-            while len(data) >= 12:
-                packet_type = int(data[0])
-                packet_length = struct.unpack(">I", data[1:5])[0]
-                packet = data[5:packet_length+5]
+                raise LostConnection("Connection to Cync server closed")
+            buffer += data
+            while len(buffer) >= 12:
+                packet_type = int(buffer[0])
+                packet_length = struct.unpack(">I", buffer[1:5])[0]
+                if len(buffer) < packet_length + 5:
+                    break
+                packet = buffer[5:packet_length+5]
                 try:
                     if packet_length == len(packet):
                         if packet_type == 115:
@@ -229,7 +234,7 @@ class CyncHub:
                                 command_received(seq)
                 except Exception as e:
                     _LOGGER.error(e)
-                data = data[packet_length+5:]
+                buffer = buffer[packet_length+5:]
         raise ShuttingDown
 
 
@@ -400,6 +405,14 @@ class CyncRoom:
         """Turn on the light."""
         attempts = 0
         update_received = False
+        # If the cloud connection is down (the Cync server reset the TCP connection),
+        # wait for it to come back instead of sending the command into the void.
+        conn_wait = 0
+        while not self.hub.logged_in and conn_wait < 60:
+            if conn_wait == 0:
+                _LOGGER.warning("Cync connection down; waiting up to 30 seconds for the reconnect before sending the command")
+            await asyncio.sleep(0.5)
+            conn_wait += 1
         while not update_received and attempts < int(self._command_retry_time/self._command_timout):
             seq = str(self.hub.get_seq_num())
             if len(self.controllers) > 0:
@@ -435,6 +448,14 @@ class CyncRoom:
         """Turn off the light."""
         attempts = 0
         update_received = False
+        # If the cloud connection is down (the Cync server reset the TCP connection),
+        # wait for it to come back instead of sending the command into the void.
+        conn_wait = 0
+        while not self.hub.logged_in and conn_wait < 60:
+            if conn_wait == 0:
+                _LOGGER.warning("Cync connection down; waiting up to 30 seconds for the reconnect before sending the command")
+            await asyncio.sleep(0.5)
+            conn_wait += 1
         while not update_received and attempts < int(self._command_retry_time/self._command_timout):
             seq = str(self.hub.get_seq_num())
             if len(self.controllers) > 0:
@@ -552,6 +573,14 @@ class CyncSwitch:
         """Turn on the light."""
         attempts = 0
         update_received = False
+        # If the cloud connection is down (the Cync server reset the TCP connection),
+        # wait for it to come back instead of sending the command into the void.
+        conn_wait = 0
+        while not self.hub.logged_in and conn_wait < 60:
+            if conn_wait == 0:
+                _LOGGER.warning("Cync connection down; waiting up to 30 seconds for the reconnect before sending the command")
+            await asyncio.sleep(0.5)
+            conn_wait += 1
         while not update_received and attempts < int(self._command_retry_time/self._command_timout):
             seq = str(self.hub.get_seq_num())
             if len(self.controllers) > 0:
@@ -586,6 +615,14 @@ class CyncSwitch:
         """Turn off the light."""
         attempts = 0
         update_received = False
+        # If the cloud connection is down (the Cync server reset the TCP connection),
+        # wait for it to come back instead of sending the command into the void.
+        conn_wait = 0
+        while not self.hub.logged_in and conn_wait < 60:
+            if conn_wait == 0:
+                _LOGGER.warning("Cync connection down; waiting up to 30 seconds for the reconnect before sending the command")
+            await asyncio.sleep(0.5)
+            conn_wait += 1
         while not update_received and attempts < int(self._command_retry_time/self._command_timout):
             seq = str(self.hub.get_seq_num())
             if len(self.controllers) > 0:
